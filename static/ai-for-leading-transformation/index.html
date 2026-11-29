@@ -713,6 +713,7 @@ body.present #present { display: block; }
   .no-print { display: none !important; }
   table.t { min-width: 0; }
   table.t tr, .fc-stats, .trust-compare { break-inside: avoid; }
+  pre.prompt { max-height: none !important; overflow: visible !important; }
   .pr-sheet h1 { font-size: 20pt; }
   .pr-sheet { color: #000000; }
 }
@@ -1498,6 +1499,7 @@ function isUnlocked(q) {
 
 /* ---------- مكونات مشتركة ---------- */
 let PB = 0;
+const cmpPick = d => (d.cmpTool && d.cmpTool !== S.tool ? d.cmpTool : '');
 const toolPill = id => `<span class="tool-pill tool-${id}">${CONTENT.tools[id].name}</span>`;
 const sectionTitle = (title, tag = 'h2', extra = '') => `<div class="section-title"><${tag}>${title}</${tag}>${extra}<div class="rule"></div></div>`;
 const warnLine = () => `<p class="warn">${icon('alert')}<span>لا تلصق بيانات حقيقية عن مستفيدين أو متبرعين.</span></p>`;
@@ -1568,12 +1570,12 @@ function renderNav(view) {
   const items = [['map', 'الرحلة', 'map'], ['badges', 'الشارات', 'award'], ['final', 'بطاقتي', 'card'], ['settings', 'الإعدادات', 'gear']];
   nav.innerHTML = items.map(([v, l, ic]) => `<a href="#/${v}" aria-label="${l}" ${cur === v ? 'aria-current="page"' : ''}>${icon(ic)}<span class="lbl">${l}</span></a>`).join('');
 }
-function focusKey(el) { if (!el || !el.dataset) return ''; const d = el.dataset; return el.id ? '#' + el.id : (d.action ? [d.action, d.q, d.i, d.v, d.k, d.tool, d.target, d.id, d.t, d.d].join('|') : ''); }
+function focusKey(el) { if (!el || !el.dataset) return ''; const d = el.dataset; if (el.id) return '#' + el.id; if (!d.action && !d.change) return ''; return [d.action || '', d.change || '', d.q, d.i, d.v, d.k, d.tool, d.target, d.id, d.t, d.d, d.change ? el.value : ''].join('|'); }
 function restoreFocus(key) {
   if (!key) return;
   let el = null;
   if (key[0] === '#') el = document.getElementById(key.slice(1));
-  else el = $$('[data-action]').find(x => focusKey(x) === key);
+  else el = $$('[data-action], [data-change]').find(x => focusKey(x) === key);
   if (el && el.focus) el.focus({ preventScroll: true });
 }
 let lastView = '';
@@ -1882,9 +1884,9 @@ function compareBlock(q) {
   </details>`;
 }
 function updateCompareUI(id) {
-  const d = dq(id); const n = (d.cmpNote || '').trim().length; const c = $('#cc-' + id); const b = $('#cbtn-' + id);
-  if (c) { c.textContent = `${n} / ${CONFIG.minReflection} حرفاً${d.cmpTool ? '' : ' · اختر الأداة الثانية'}`; c.classList.toggle('ok', n >= CONFIG.minReflection && !!d.cmpTool); }
-  if (b) b.disabled = !(n >= CONFIG.minReflection && d.cmpTool);
+  const d = dq(id); const n = (d.cmpNote || '').trim().length; const c = $('#cc-' + id); const b = $('#cbtn-' + id); const pick = cmpPick(d);
+  if (c) { c.textContent = `${n} / ${CONFIG.minReflection} حرفاً${pick ? '' : ' · اختر الأداة الثانية'}`; c.classList.toggle('ok', n >= CONFIG.minReflection && !!pick); }
+  if (b) b.disabled = !(n >= CONFIG.minReflection && pick);
 }
 
 /* =====================================================================
@@ -2193,7 +2195,7 @@ const ACTIONS = {
   complete(el) { const id = el.dataset.q; if (!reflectReady(QMAP[id])) { updateReflectUI(id); return; } save(); completeQuest(id); rerender(); },
   cmpTool(el) { const d = dq(el.dataset.q); d.cmpTool = el.dataset.tool; save(); rerender(); },
   compare(el) {
-    const id = el.dataset.q; const d = dq(id); if (S.compare[id] || !d.cmpTool || (d.cmpNote || '').trim().length < CONFIG.minReflection) return;
+    const id = el.dataset.q; const d = dq(id); if (S.compare[id] || !cmpPick(d) || (d.cmpNote || '').trim().length < CONFIG.minReflection) return;
     S.compare[id] = { tool: d.cmpTool, note: d.cmpNote.trim(), at: Date.now() }; save();
     toast(`مكافأة المقارِن: <span dir="ltr">+${CONFIG.comparatorBonus} XP</span>`, 'v', 'compare'); checkBadges(); checkLevel(); rerender();
   },
@@ -2260,7 +2262,7 @@ const CHANGES = {
   polItem(el) { const d = policyState(dq(el.dataset.q)); d.sel[el.dataset.k] = d.sel[el.dataset.k] || {}; d.sel[el.dataset.k][el.dataset.i] = el.checked; save(); updatePolicy(el.dataset.q); },
   charterItem(el) { const d = dq(el.dataset.q); d.items = d.items || {}; d.items[el.dataset.i] = el.checked; save(); rerender(); },
   trust1(el) { S.trust1 = +el.value; save(); const v = $('#trust1-val'); if (v) v.textContent = S.trust1; updateClosingUI(); },
-  setTool(el) { S.tool = el.value; save(); toast(`رفيقك الآن: ${CONTENT.tools[S.tool].name}`, 'v', 'check'); rerender(); },
+  setTool(el) { S.tool = el.value; Object.keys(S.data).forEach(k => { const d = S.data[k]; if (d && !S.compare[k] && d.cmpTool === S.tool) d.cmpTool = ''; }); save(); toast(`رفيقك الآن: ${CONTENT.tools[S.tool].name}`, 'v', 'check'); rerender(); },
   unlockAll(el) { S.unlockAll = el.checked; save(); }
 };
 
@@ -2283,7 +2285,7 @@ document.addEventListener('submit', e => {
   const first = ['name', 'tool', 'trust'].find(k => errs[k]);
   if (first) { (first === 'name' ? $('#join-name') : f.querySelector(`input[name="${first}"]`)).focus(); return; }
   S.name = name; S.tool = tl; S.trust0 = +tr; S.joinedAt = Date.now(); save();
-  location.hash = '#/map'; toast(`أهلاً ${esc(name)}! رفيقك ${CONTENT.tools[tl].name}`, 'v', 'flag');
+  if (location.hash === '#/map') render(); else location.hash = '#/map'; toast(`أهلاً ${esc(name)}! رفيقك ${CONTENT.tools[tl].name}`, 'v', 'flag');
 });
 document.addEventListener('keydown', e => {
   const rb = e.target.closest && e.target.closest('[role="button"]:not(button)');
